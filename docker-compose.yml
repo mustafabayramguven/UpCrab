@@ -1,0 +1,55 @@
+services:
+  sosyalpulse:
+    build: .
+    # Ön-derlenmiş GHCR imajı kullanmak isterseniz (1 GB VPS'te Rust derlemeden kaçınmak için):
+    # image: ghcr.io/mustafabayramguven/upcrab:latest
+    image: sosyalpulse:latest
+    container_name: sosyalpulse
+    restart: unless-stopped
+    mem_limit: 256m
+    memswap_limit: 512m
+    cpus: "1.0"
+    ports:
+      - "${BIND_PORT:-8080}:8080"
+    volumes:
+      - sosyalpulse_data:/data
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      BIND_ADDR: "0.0.0.0:8080"
+      DATABASE_PATH: "/data/sosyalpulse.db"
+      TOKIO_WORKER_THREADS: "2"
+      CACHE_TTL_MINUTES: "${CACHE_TTL_MINUTES:-15}"
+      MAX_CONCURRENT_UPSTREAM: "${MAX_CONCURRENT_UPSTREAM:-4}"
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  caddy:
+    image: caddy:2-alpine
+    container_name: sosyalpulse-caddy
+    profiles: ["tls"]
+    restart: unless-stopped
+    mem_limit: 96m
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - sosyalpulse
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+volumes:
+  sosyalpulse_data:
+  caddy_data:
+  caddy_config:

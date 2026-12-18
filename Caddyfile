@@ -1,0 +1,10 @@
+# Alan adınızı aşağıdaki satırda güncelleyip PUBLIC_BASE_URL=https://analiz.alanadiniz.com ayarlayın.
+# Başlatmak için: docker compose --profile tls up -d
+
+{$DOMAIN_NAME::80} {
+	encode gzip zstd
+	reverse_proxy sosyalpulse:8080 {
+		header_up X-Forwarded-Proto {scheme}
+		header_up X-Real-IP {remote_host}
+	}
+}

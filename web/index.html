@@ -1,0 +1,521 @@
+<!doctype html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="1 GB RAM Oracle VPS için düşük bellekli Rust tabanlı YouTube, Instagram ve TikTok hibrit veri ve analiz paneli.">
+  <meta name="color-scheme" content="light dark">
+  <script>
+    try {
+      const savedTheme = localStorage.getItem("color-scheme");
+      if (savedTheme === "light" || savedTheme === "dark") {
+        document.querySelector('meta[name="color-scheme"]').content = savedTheme;
+      }
+    } catch (_) {}
+  </script>
+  <title>SosyalPulse — YouTube, Instagram &amp; TikTok Analiz Paneli</title>
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <svg class="brand-mark" width="24" height="24" viewBox="0 0 32 32" fill="none" aria-hidden="true">
+          <rect width="32" height="32" rx="8" fill="currentColor"/>
+          <path d="M7 18h4l3-7 4 11 3-6h4" stroke="var(--brand-stroke)" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
+        <div class="brand-text">
+          <span class="brand-name">SosyalPulse</span>
+          <span class="brand-sub">Hibrit Sosyal Veri Motoru</span>
+        </div>
+      </div>
+
+      <nav class="main-nav" aria-label="Ana gezinme">
+        <button type="button" class="nav-btn" data-view="inspect" aria-current="page">Anlık Sorgu</button>
+        <button type="button" class="nav-btn" data-view="watchlist">Takip Listesi</button>
+        <button type="button" class="nav-btn" data-view="oauth">Bağlı Hesaplar</button>
+        <button type="button" class="nav-btn" data-view="api">API &amp; Dışa Aktarım</button>
+        <button type="button" class="nav-btn" data-view="settings">Ayarlar &amp; VPS</button>
+      </nav>
+
+      <div class="topbar-status">
+        <span id="ramChip" class="mono-chip" title="Sunucu RSS Bellek Kullanımı">RAM: -- MB</span>
+        <button type="button" id="logoutBtn" class="ghost-btn" hidden>Çıkış</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="page-shell">
+    <div id="alertBanner" class="alert-banner" role="status" aria-live="polite" hidden></div>
+
+    <!-- VIEW 1: ANLIK SORGU -->
+    <section id="view-inspect" class="view-section">
+      <div class="section-head">
+        <div>
+          <h1>Anlık Profil &amp; İçerik Analizi</h1>
+          <p class="muted">YouTube, Instagram veya TikTok profil bağlantısı, video URL'si ya da @kullanıcı adı girin.</p>
+        </div>
+      </div>
+
+      <form id="inspectForm" class="search-panel card">
+        <div class="search-grid">
+          <label class="field search-field">
+            <span class="field-label">Hedef URL veya @handle</span>
+            <input
+              id="inspectQuery"
+              type="text"
+              placeholder="Örn: https://youtube.com/@barisozcan, instagram.com/nasa, @khaby.lame"
+              autocomplete="off"
+              required
+            >
+          </label>
+
+          <label class="field">
+            <span class="field-label">Platform</span>
+            <select id="inspectPlatform">
+              <option value="">Otomatik Algıla</option>
+              <option value="youtube">YouTube</option>
+              <option value="instagram">Instagram</option>
+              <option value="tiktok">TikTok</option>
+            </select>
+          </label>
+
+          <div class="search-actions">
+            <button type="submit" id="inspectSubmit" class="primary-btn">Analiz Et</button>
+          </div>
+        </div>
+
+        <div class="search-meta">
+          <div class="quick-chips" aria-label="Hızlı örnekler">
+            <span class="muted small">Örnekler:</span>
+            <button type="button" class="chip-btn" data-sample="https://youtube.com/@barisozcan" data-plat="youtube">YouTube @barisozcan</button>
+            <button type="button" class="chip-btn" data-sample="https://instagram.com/nasa" data-plat="instagram">Instagram @nasa</button>
+            <button type="button" class="chip-btn" data-sample="https://tiktok.com/@khaby.lame" data-plat="tiktok">TikTok @khaby.lame</button>
+            <button type="button" class="chip-btn" data-sample="https://youtube.com/watch?v=dQw4w9WgXcQ" data-plat="youtube">YT Video Analizi</button>
+          </div>
+          <label class="checkbox-inline">
+            <input type="checkbox" id="forceRefreshCheck">
+            <span>Önbelleği atla (canlı çek)</span>
+          </label>
+        </div>
+      </form>
+
+      <div id="inspectEmpty" class="card empty-state">
+        <h2>Analiz bekliyor</h2>
+        <p class="muted">Yukarıdaki alana bir bağlantı yazın veya örneklerden birini seçin. API anahtarı tanımlı olmayan platformlar otomatik olarak deterministik Demo modunda çalışır.</p>
+      </div>
+
+      <div id="inspectResults" hidden>
+        <article class="card profile-header">
+          <div class="profile-identity">
+            <div id="profileAvatar" class="avatar-box" aria-hidden="true"></div>
+            <div class="profile-copy">
+              <div class="profile-title-row">
+                <h2 id="profileDisplayName">-</h2>
+                <span id="profileVerified" class="tag-pill" hidden>Doğrulanmış</span>
+                <span id="profilePlatformTag" class="platform-pill">YouTube</span>
+                <span id="profileProviderTag" class="tag-pill">demo</span>
+                <span id="profileCacheTag" class="tag-pill" hidden>Önbellek</span>
+              </div>
+              <div class="profile-sub-row muted mono">
+                <span id="profileHandle">@handle</span>
+                <span id="profileMetaCountry"></span>
+                <a id="profileExternalLink" href="#" target="_blank" rel="noopener noreferrer">Kaynağı Aç ↗</a>
+              </div>
+              <p id="profileBio" class="profile-bio"></p>
+            </div>
+          </div>
+
+          <div class="profile-actions">
+            <button type="button" id="addToWatchlistBtn" class="primary-btn">Takibe Al</button>
+            <button type="button" id="exportReportCsvBtn" class="secondary-btn">CSV İndir</button>
+            <button type="button" id="exportReportJsonBtn" class="secondary-btn">JSON İndir</button>
+          </div>
+        </article>
+
+        <div id="kpiGrid" class="kpi-grid" aria-label="Temel metrikler"></div>
+
+        <div class="card tabs-card">
+          <div id="resultTablist" class="tablist" role="tablist" aria-label="Analiz detay sekmeleri">
+            <button type="button" role="tab" id="tab-contents" aria-selected="true" tabindex="0" data-panel="panel-contents">İçerikler</button>
+            <button type="button" role="tab" id="tab-comments" aria-selected="false" tabindex="-1" data-panel="panel-comments">Yorumlar &amp; Duygu</button>
+            <button type="button" role="tab" id="tab-patterns" aria-selected="false" tabindex="-1" data-panel="panel-patterns">Etiket &amp; Yayın Analizi</button>
+            <button type="button" role="tab" id="tab-raw" aria-selected="false" tabindex="-1" data-panel="panel-raw">Ham JSON</button>
+          </div>
+
+          <div id="panel-contents" role="tabpanel" aria-labelledby="tab-contents" tabindex="0">
+            <div class="tabpanel-inner">
+              <div class="table-toolbar">
+                <span id="contentsCountLabel" class="muted small">0 içerik</span>
+                <label class="inline-select">
+                  <span class="muted small">Sırala:</span>
+                  <select id="contentSortSelect">
+                    <option value="published">En Yeni</option>
+                    <option value="views">En Çok İzlenen</option>
+                    <option value="likes">En Çok Beğenilen</option>
+                    <option value="er">Etkileşim Oranı (%)</option>
+                  </select>
+                </label>
+              </div>
+              <div class="table-wrap">
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th>İçerik</th>
+                      <th>Tür</th>
+                      <th>Tarih</th>
+                      <th class="num">İzlenme</th>
+                      <th class="num">Beğeni</th>
+                      <th class="num">Yorum</th>
+                      <th class="num">ER %</th>
+                      <th></th>
+                    </tr>
+                  </thead>
+                  <tbody id="contentsTableBody"></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+
+          <div id="panel-comments" role="tabpanel" aria-labelledby="tab-comments" hidden="until-found">
+            <div class="tabpanel-inner">
+              <div id="sentimentSummary" class="sentiment-panel"></div>
+              <div id="keywordsRow" class="keyword-row"></div>
+              <div id="commentsList" class="comments-list"></div>
+            </div>
+          </div>
+
+          <div id="panel-patterns" role="tabpanel" aria-labelledby="tab-patterns" hidden="until-found">
+            <div class="tabpanel-inner pattern-grid">
+              <div>
+                <h3 class="subhead">En Etkin Etiketler (Hashtag)</h3>
+                <div id="hashtagsChart" class="bar-list"></div>
+              </div>
+              <div>
+                <h3 class="subhead">Haftanın Günlerine Göre Performans</h3>
+                <div id="daysChart" class="bar-list"></div>
+              </div>
+            </div>
+          </div>
+
+          <div id="panel-raw" role="tabpanel" aria-labelledby="tab-raw" hidden="until-found">
+            <div class="tabpanel-inner">
+              <div class="table-toolbar">
+                <span class="muted small">Normalize edilmiş API yanıtı</span>
+                <button type="button" id="copyRawJsonBtn" class="secondary-btn small-btn">JSON Kopyala</button>
+              </div>
+              <pre id="rawJsonPre" class="code-block"></pre>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="card history-card">
+        <div class="card-head-row">
+          <h3>Son Sorgular (SQLite Önbellek)</h3>
+          <button type="button" id="reloadHistoryBtn" class="ghost-btn">Yenile</button>
+        </div>
+        <div id="historyList" class="history-chips"></div>
+      </div>
+    </section>
+
+    <!-- VIEW 2: TAKİP LİSTESİ -->
+    <section id="view-watchlist" class="view-section" hidden>
+      <div class="section-head">
+        <div>
+          <h1>Takip Listesi &amp; Zaman İçi Büyüme</h1>
+          <p class="muted">Hesapları SQLite snapshot'ları ile periyodik olarak izleyin ve değişim trendlerini görün.</p>
+        </div>
+        <div class="head-actions">
+          <button type="button" id="refreshAllWatchlistBtn" class="secondary-btn">Tümünü Güncelle</button>
+          <a href="/api/v1/export/watchlist/csv" class="secondary-btn" download>CSV</a>
+          <a href="/api/v1/export/watchlist/json" class="secondary-btn" download>JSON</a>
+        </div>
+      </div>
+
+      <form id="watchlistAddForm" class="card search-panel">
+        <div class="search-grid watchlist-add-grid">
+          <label class="field">
+            <span class="field-label">Profil URL veya @handle</span>
+            <input id="wlQuery" type="text" placeholder="Örn: https://youtube.com/@barisozcan" required>
+          </label>
+          <label class="field">
+            <span class="field-label">Platform</span>
+            <select id="wlPlatform">
+              <option value="">Otomatik</option>
+              <option value="youtube">YouTube</option>
+              <option value="instagram">Instagram</option>
+              <option value="tiktok">TikTok</option>
+            </select>
+          </label>
+          <label class="field">
+            <span class="field-label">Tarama Aralığı</span>
+            <select id="wlInterval">
+              <option value="15">15 dakika</option>
+              <option value="60">1 saat</option>
+              <option value="360" selected>6 saat</option>
+              <option value="1440">24 saat</option>
+            </select>
+          </label>
+          <div class="search-actions">
+            <button type="submit" class="primary-btn">Listeye Ekle</button>
+          </div>
+        </div>
+      </form>
+
+      <div class="card">
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Hesap</th>
+                <th>Platform</th>
+                <th class="num">Takipçi</th>
+                <th class="num">Değişim</th>
+                <th class="num">Ort. İzlenme</th>
+                <th class="num">ER %</th>
+                <th class="num">Snapshot</th>
+                <th>Son Kontrol</th>
+                <th>İşlemler</th>
+              </tr>
+            </thead>
+            <tbody id="watchlistTableBody"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div id="watchlistChartCard" class="card" hidden>
+        <div class="card-head-row">
+          <div>
+            <h2 id="chartAccountTitle">Büyüme Grafiği</h2>
+            <p id="chartAccountSubtitle" class="muted small"></p>
+          </div>
+          <div class="head-actions">
+            <select id="chartMetricSelect" aria-label="Grafik metriği">
+              <option value="followers">Takipçi</option>
+              <option value="total_views">Toplam İzlenme</option>
+              <option value="avg_views">Ortalama İzlenme</option>
+              <option value="engagement_rate_pct">Etkileşim Oranı (%)</option>
+            </select>
+            <button type="button" id="exportSnapshotsCsvBtn" class="secondary-btn small-btn">Snapshot CSV</button>
+          </div>
+        </div>
+
+        <div class="chart-stage">
+          <svg id="watchlistSvgChart" class="trend-svg" viewBox="0 0 760 240" role="img" aria-label="Takip listesi büyüme grafiği"></svg>
+          <div id="chartTooltip" class="chart-tooltip" hidden></div>
+        </div>
+
+        <div class="table-wrap mt-md">
+          <table class="data-table compact-table">
+            <thead>
+              <tr>
+                <th>Tarih</th>
+                <th>Sağlayıcı</th>
+                <th class="num">Takipçi</th>
+                <th class="num">Toplam İzlenme</th>
+                <th class="num">Ort. İzlenme</th>
+                <th class="num">ER %</th>
+              </tr>
+            </thead>
+            <tbody id="snapshotsTableBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- VIEW 3: BAĞLI HESAPLAR (OAUTH) -->
+    <section id="view-oauth" class="view-section" hidden>
+      <div class="section-head">
+        <div>
+          <h1>Bağlı Hesaplar (OAuth &amp; Özel Metrikler)</h1>
+          <p class="muted">Kendi hesaplarınızı bağlayarak erişim, gösterim, izlenme süresi ve kaydetme gibi özel metrikleri görüntüleyin.</p>
+        </div>
+      </div>
+
+      <div id="oauthPlatformCards" class="three-col-grid"></div>
+
+      <div class="card">
+        <div class="card-head-row">
+          <h3>Bağlı OAuth Hesapları</h3>
+          <button type="button" id="reloadOauthBtn" class="ghost-btn">Yenile</button>
+        </div>
+        <div id="oauthAccountsList" class="oauth-list"></div>
+      </div>
+
+      <div id="privateInsightsCard" class="card" hidden>
+        <div class="card-head-row">
+          <div>
+            <h2 id="insightsTitle">Özel Hesap Analitiği</h2>
+            <p id="insightsSub" class="muted small"></p>
+          </div>
+          <select id="insightsDaysSelect" aria-label="Dönem seçimi">
+            <option value="7">Son 7 gün</option>
+            <option value="28" selected>Son 28 gün</option>
+            <option value="90">Son 90 gün</option>
+          </select>
+        </div>
+
+        <div id="insightsKpiGrid" class="kpi-grid"></div>
+
+        <div class="pattern-grid mt-md">
+          <div>
+            <h3 class="subhead">Günlük Erişim / İzlenme Trendi</h3>
+            <svg id="insightsSvgChart" class="trend-svg" viewBox="0 0 640 210" role="img" aria-label="Günlük özel analiz grafiği"></svg>
+          </div>
+          <div>
+            <h3 class="subhead">Bölgesel Dağılım</h3>
+            <div id="insightsRegionsList" class="bar-list"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- VIEW 4: API & DIŞA AKTARIM -->
+    <section id="view-api" class="view-section" hidden>
+      <div class="section-head">
+        <div>
+          <h1>JSON REST API &amp; Dışa Aktarım</h1>
+          <p class="muted">SosyalPulse verilerini otomasyonlarınızdan, n8n/scriptlerinizden veya doğrudan tarayıcıdan tüketin.</p>
+        </div>
+      </div>
+
+      <div class="two-col-grid">
+        <div class="card">
+          <h3>Uç Nokta Örnekleri (cURL)</h3>
+          <p class="muted small mb-sm">Erişim şifresi/API tokenı aktifse isteklere <code>X-API-Key: &lt;TOKEN&gt;</code> başlığı ekleyin.</p>
+          <div id="apiCurlExamples" class="curl-stack"></div>
+        </div>
+
+        <div class="card">
+          <h3>Canlı API Test Aracı</h3>
+          <form id="apiTesterForm" class="stack-form">
+            <label class="field">
+              <span class="field-label">Metot &amp; Uç Nokta</span>
+              <div class="inline-pair">
+                <select id="apiTestMethod">
+                  <option value="GET">GET</option>
+                  <option value="POST">POST</option>
+                </select>
+                <input id="apiTestPath" type="text" value="/api/v1/system" required>
+              </div>
+            </label>
+            <label class="field">
+              <span class="field-label">JSON Gövde (POST için)</span>
+              <textarea id="apiTestBody" rows="4" class="mono-input">{"query":"https://youtube.com/@barisozcan","include_comments":true}</textarea>
+            </label>
+            <div class="inline-actions">
+              <button type="submit" class="primary-btn">İsteği Çalıştır</button>
+              <span id="apiTestStatus" class="mono-chip">Hazır</span>
+            </div>
+          </form>
+          <pre id="apiTestOutput" class="code-block mt-sm"></pre>
+        </div>
+      </div>
+    </section>
+
+    <!-- VIEW 5: AYARLAR & VPS -->
+    <section id="view-settings" class="view-section" hidden>
+      <div class="section-head">
+        <div>
+          <h1>Sağlayıcı Ayarları &amp; 1 GB Oracle VPS Monitörü</h1>
+          <p class="muted">Resmi ve 3. parti API anahtarları SQLite içinde AES-256-GCM ile şifrelenerek saklanır.</p>
+        </div>
+      </div>
+
+      <div class="two-col-grid">
+        <div class="card">
+          <div class="card-head-row">
+            <h3>1 GB Oracle VPS Bellek &amp; Sistem Durumu</h3>
+            <button type="button" id="refreshTelemetryBtn" class="ghost-btn">Yenile</button>
+          </div>
+          <div id="vpsTelemetryPanel"></div>
+        </div>
+
+        <div class="card">
+          <h3>Görünüm &amp; Zamanlayıcı Tercihleri</h3>
+          <div class="stack-form">
+            <div class="field">
+              <span class="field-label">Tema Tercihi</span>
+              <div class="segmented" role="group" aria-label="Tema seçimi">
+                <button type="button" class="seg-btn" data-theme-choice="system">Sistem</button>
+                <button type="button" class="seg-btn" data-theme-choice="light">Açık</button>
+                <button type="button" class="seg-btn" data-theme-choice="dark">Koyu</button>
+              </div>
+            </div>
+            <label class="checkbox-inline">
+              <input type="checkbox" id="cfgSchedulerEnabled" checked>
+              <span>Arka plan watchlist zamanlayıcısı aktif (60sn aralık kontrolü)</span>
+            </label>
+            <div class="inline-pair">
+              <label class="field">
+                <span class="field-label">Varsayılan Takip Aralığı (dk)</span>
+                <input id="cfgDefaultInterval" type="number" min="15" max="10080" value="360">
+              </label>
+              <label class="field">
+                <span class="field-label">Önbellek Süresi (dk)</span>
+                <input id="cfgCacheTtl" type="number" min="1" max="1440" value="15">
+              </label>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <form id="settingsForm" class="mt-md">
+        <div id="providerSettingsGrid" class="three-col-grid"></div>
+        <div class="settings-save-bar card mt-md">
+          <span class="muted small">Maskelenmiş (••••) alanlar boş bırakıldığında mevcut şifreli anahtar korunur.</span>
+          <button type="submit" class="primary-btn">Tüm Ayarları Kaydet</button>
+        </div>
+      </form>
+    </section>
+  </main>
+
+  <!-- NATIVE MODAL: OTURUM AÇMA -->
+  <dialog id="loginDialog" closedby="none" aria-labelledby="loginDialogTitle">
+    <form id="loginForm" class="dialog-body">
+      <h1 id="loginDialogTitle">SosyalPulse Yönetici Girişi</h1>
+      <p class="muted small">Bu VPS örneği parola korumalıdır. Devam etmek için <code>APP_ADMIN_PASSWORD</code> değerini girin.</p>
+      <label class="field mt-sm">
+        <span class="field-label">Yönetici Şifresi</span>
+        <input id="loginPasswordInput" type="password" autofocus required autocomplete="current-password">
+      </label>
+      <p id="loginErrorMsg" class="error-text" hidden></p>
+      <div class="dialog-actions">
+        <button type="submit" class="primary-btn">Giriş Yap</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- NATIVE MODAL: SİLME ONAYI -->
+  <dialog id="confirmDialog" closedby="any" aria-labelledby="confirmDialogTitle">
+    <form method="dialog" class="dialog-body">
+      <h1 id="confirmDialogTitle">Kaydı Silmek İstiyor musunuz?</h1>
+      <p id="confirmDialogMessage" class="muted"></p>
+      <div class="dialog-actions">
+        <button type="submit" value="cancel" class="secondary-btn" autofocus>Vazgeç</button>
+        <button type="submit" value="confirm" class="danger-btn">Evet, Sil</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- NATIVE MODAL: İÇERİK DETAYI -->
+  <dialog id="detailDialog" closedby="any" aria-labelledby="detailDialogTitle">
+    <div class="dialog-body detail-dialog-body">
+      <div class="card-head-row">
+        <h1 id="detailDialogTitle">İçerik Detayı</h1>
+        <form method="dialog">
+          <button type="submit" value="close" class="ghost-btn" aria-label="Kapat">Kapat</button>
+        </form>
+      </div>
+      <div id="detailDialogContent" class="detail-dialog-content"></div>
+    </div>
+  </dialog>
+
+  <script src="/app.js" defer></script>
+</body>
+</html>
